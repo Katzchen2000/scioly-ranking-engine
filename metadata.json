@@ -1,0 +1,6 @@
+{
+  "name": "Scioly Analytics — Duosmium Ranking & Prediction Engine",
+  "description": "Bayesian time-varying Plackett-Luce ranking, event prediction, Monte Carlo tournament simulation, and invitational backtesting powered by Duosmium SciolyFF data and a C++17 statistical engine.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

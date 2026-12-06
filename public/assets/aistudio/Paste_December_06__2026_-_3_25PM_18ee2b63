@@ -1,0 +1,979 @@
+
+Pasted markdown.mdDocument
+Copy of 2025 Computer Scioly Rankings.xlsxSpreadsheet
+look at this and the 2025 stuff can you look at the methodology, implementation and look to see at the actual duosmium input. look at all the flaws and see how you would improve the entire model. the results are all availiable on duosmium, how would you approach ranking?
+1. What I found in the files
+
+The methodology document describes a genuinely interesting approach, but I see several places where its assumptions can produce misleading rankings. I would not simply adjust the existing weights. I would reconsider how team strength and tournament strength are estimated.
+
+The methodology uses four main ideas:
+
+    Convert each tournament finish into a normalized placement score.
+
+    Adjust that score using an estimated tournament competitiveness factor.
+
+    Combine a team's performances using a recency- and tournament-weighted generalized mean.
+
+    Predict head-to-head results from the resulting team scores.
+
+The 2025 workbook is an output of this process, not the underlying tournament dataset. It has one sheet, Copy of Rankings 215, with 1,910 ranked teams and 50 columns. The columns contain school, state, overall rank, overall score, 23 event scores, and another set of event-specific values. There are no live formulas or tournament-level observations in the workbook.
+
+One particularly important observation: the overall score is a sum of event scores, and lower is better. For example, Troy is first at approximately 203.55, while the last listed team is approximately 1,271.14. That makes the overall ranking heavily dependent on how the individual event scores are scaled and how missing events are treated.
+Copy of 2025 Computer Scioly Rankings(1).xlsxSpreadsheet
+found it
+
+Assessed the ranking model
+Searched the web
+2024 Science Olympiad Master Rankings [Preserved].xlsxSpreadsheet
+found it. can you examine every part of its methodology and tell me how you would improve it?
+2. The 2024 master workbook: how the implementation actually works
+
+This is where the most useful information is. The 2024 workbook preserves much more of the computational pipeline than the 2025 output file.
+
+It has 215 sheets, including the main rankings, raw scores, correlations, head-to-head calculations, an event-selection and tournament-mapping system, 23 individual event models, 5 separate WIDI-related sheets, and the underlying invitational and state results.
+
+Here is how I understand its architecture.
+
+The existing data pipeline
+
+Tournament result sheets
+
+Individual invitational, regional, state and national result tables
+
+Order / P
+
+Match events and tournaments; retrieve team placements
+
+Q
+
+Convert placements into normalized tournament scores
+
+Ranking / S1–S23
+
+Estimate competitiveness, apply tournament weights, aggregate teams
+
+Raw Scores / Full Rankings
+
+Combine event performance measures and generate overall ranks
+
+H2H / expected placements / Export
+
+Predictions and final published rankings
+
+The important distinction is that the 2024 workbook contains both actual result inputs and an extensive formula-driven model. The 2025 workbook primarily preserves the published output.
+2.1 Tournament inputs and data handling
+
+The numbered sheets contain actual tournament results, with a structure like:
+
+Column
+	
+
+Meaning
+
+A
+	
+
+Team number
+
+B
+	
+
+School
+
+D
+	
+
+Overall placement
+
+E
+	
+
+Total points
+
+F onward
+	
+
+Event placements
+
+I examined several of these sheets. They contain different event rosters depending on the tournament, with some events missing and others appearing as trial events.
+
+For example, the 2024 input workbook has tournament sheets containing statuses such as NS and PO, and some results contain starred placements. It also has trial-event columns.
+
+The Order sheet maps each event to its position in each tournament's result table. The P sheet then retrieves the corresponding data using VLOOKUP and INDEX.
+
+This is a functional way of organizing the inputs, but it has substantial weaknesses:
+
+    The data is spread across hundreds of sheets.
+
+    Tournament identity is effectively dependent on sheet positions and manually maintained mappings.
+
+    Event names have to match across the input sheets.
+
+    Results are vulnerable to omissions, inconsistent school names, and misidentified events.
+
+    There is no clearly preserved row-level source URL and audit trail for each observation.
+
+    A change to a tournament's input layout can break the lookup process.
+
+My biggest implementation recommendation: stop using the spreadsheet as the primary database.
+
+I would make Duosmium's individual result records the source of truth and import them into one normalized dataset. Every observation should have a tournament ID, year, division, event ID, school/team ID, placement, status, score where available, and source URL.
+
+The ranking workbook should then be a reporting layer, not the database, data-cleaning system, and statistical model all at once.
+3. The exact mathematics—and the assumptions behind it
+
+The underlying event model is more sophisticated than a conventional weighted-average ranking. I would preserve some of its ideas, but change how it estimates strength.
+3.1 Converting placements into scores
+
+For team i
+i at tournament t
+t, the model starts with:
+xit=1−PlaceitNt+1
+xit​=1−Nt​+1Placeit​​
+
+where Nt
+Nt​ is the number of participating teams in that event.
+
+This converts a placement into a percentile-like score between zero and one. It is a sensible way to compare finishes at tournaments with different field sizes.
+
+The problem: it discards the distance between performances. A first-place finish by one point and a first-place finish by 100 points are identical. A second-place finish just behind the winner is treated the same as a second-place finish far behind.
+
+I agree that placements have to be the common denominator when many tournaments do not provide comparable raw event scores. But I would retain event points whenever they are available, rather than throwing that information away.
+3.2 Adjusting for tournament competitiveness
+
+The model transforms the initial score using tournament competitiveness kt
+kt​:
+yit=1−11+xit(kt2−1)1−1kt2
+yit​=1−kt2​1​1−1+xit​(kt2​−1)1​​
+
+An equivalent, simpler expression is:
+yit=kt2xit1+(kt2−1)xit
+yit​=1+(kt2​−1)xit​kt2​xit​​
+
+This is effectively an adjustment to the odds of a percentile finish. A higher kt
+kt​ raises a result's adjusted score, while kt=1
+kt​=1 leaves it unchanged.
+
+The idea is good: winning a highly competitive tournament should mean more than winning a weak one.
+
+The weakness is how the model estimates kt
+kt​. The 2024 workbook iteratively adjusts tournament competitiveness by comparing the distributions of the teams' adjusted scores and their original scores. All tournaments start with a competitiveness value of 1, and the adjustment is repeatedly balanced toward a common average.
+
+This creates several problems:
+
+    Competitiveness is inferred from the same team ratings it subsequently changes. The two quantities are jointly estimated, so errors can reinforce one another.
+
+    The result depends on the network of teams shared between tournaments. A tournament with very few connections to the rest of the dataset has little empirical basis for comparison.
+
+    There is no visible uncertainty interval around a tournament's competitiveness. A tournament with many cross-connected teams and one with very few can still receive a precise-looking scalar.
+
+    The k2
+    k2 transformation and iterative update are modeling choices, not parameters whose predictive accuracy is demonstrated in the supplied workbook.
+
+I would estimate team abilities and tournament relationships jointly in one statistical model instead of adjusting tournament scores in a separate iterative stage.
+3.3 The tournament weights
+
+The FAQ gives:
+wt=0.95weeks before NationalsNt0.25kt0.5{1in-person0.5online
+wt​=0.95weeks before NationalsNt0.25​kt0.5​{10.5​in-persononline​
+
+The 2024 workbook uses 0.97
+0.97 for the weekly decay. The FAQ says the January 25 version used 0.97
+0.97, while the March 1 version changed to 0.95
+0.95. This is a material change: a result from 30 weeks before Nationals receives about 40% of its original time weight under 0.97
+0.97, but only about 21% under 0.95
+0.95.
+
+I see four issues:
+
+First, the decay is not calibrated in the documented methodology. There is no demonstration that the predictive value of an event result actually falls by 3% or 5% per week.
+
+Second, the model treats every event identically in time. Some events are much more sensitive to practice and preparation than others. The improvement curve for a build event may differ from that of a test event.
+
+Third, tournament size and competitiveness can overlap. The model gives larger tournaments greater weight through N0.25
+N0.25, then also increases weight through k0.5
+k0.5. Both may be rewarding some of the same underlying signal.
+
+Fourth, the online penalty is fixed at 50%. That does not distinguish an asynchronous online tournament from a carefully administered remote tournament, or a poorly controlled one.
+
+I would estimate these effects from historical prediction performance, not choose fixed multipliers in advance.
+3.4 Combining a team's performances
+
+The 2024 workbook's event-strength formula is:
+Si=1−exp⁡(−∑twt[ln⁡(1−yit)]2∑twt+0.03)
+Si​=1−exp(−∑t​wt​+0.03∑t​wt​[ln(1−yit​)]2​
+​)
+
+The 0.03
+0.03 in the denominator is the tiny zero-performance prior described in the FAQ.
+
+This is a generalized mean, not an ordinary weighted average. In particular, the square on the logarithm makes unusually strong performances influential. It rewards a team's demonstrated ceiling more heavily than a simple average would.
+
+That is defensible for measuring potential. It is not necessarily the right statistic for predicting the next tournament.
+
+Consider two hypothetical teams:
+
+    Team A has several consistently strong finishes.
+
+    Team B has one exceptional finish and several mediocre ones.
+
+The existing aggregation can favor Team B more than an ordinary average would. That may be desirable for a ranking of maximum demonstrated ability, but it can be undesirable when forecasting what the team is likely to do next.
+
+The 0.03
+0.03 prior also does not provide meaningful uncertainty estimation. A team with one result and a team with ten results can still receive very similar-looking point estimates, even though we should have much less confidence in the former.
+
+I would use statistical shrinkage: teams with little evidence should be pulled toward a reasonable event-specific prior, with their uncertainty kept wider until more results arrive.
+3.5 Converting team scores into expected placements
+
+The FAQ then uses:
+P(A>B)=(1−SB)3R(1−SA)3R+(1−SB)3R
+P(A>B)=(1−SA​)3R+(1−SB​)3R(1−SB​)3R​
+
+where R
+R varies by event.
+
+This is essentially a Bradley–Terry-style pairwise probability model. It converts the team's latent strengths into a probability of beating every other team. The expected placement is then:
+E[Placei]=1+∑j≠iP(j>i)
+E[Placei​]=1+j=i∑​P(j>i)
+
+This is a mathematically sound way to calculate expected placement from pairwise probabilities.
+
+However, the documentation does not adequately explain how R
+R is estimated. The 2024 workbook contains event-to-event and event-to-overall correlations, but the FAQ does not clearly identify which correlation is used, how it is calculated, or how it is calibrated.
+
+Correlation is not automatically the same thing as predictive reliability. If R
+R comes from an event's correlation with an overall score that itself includes that event, the correlation also has a part-whole bias.
+
+I would estimate event-specific probability calibration directly from historical tournaments and test whether predicted 70% win probabilities actually occur about 70% of the time.
+4. The actual Duosmium data is richer—and messier—than the ranking input
+
+This is one of the biggest opportunities for improvement.
+
+Duosmium is not just a website containing a table of ranks. Its underlying SciolyFF format represents tournament results as structured data. The documentation exposes event-level information such as whether an event was trialed, and team-level fields such as school, team suffix, team number, and event points. It also provides a validation function that can flag noncanonical school and event names. 
+GitHub+1
+
+That is a much better starting point than manually copying result tables into spreadsheet tabs.
+
+A typical Duosmium results page can expose:
+
+    Team identity, overall placing, and tournament total.
+
+    Event-by-event placements.
+
+    Team penalties.
+
+    Separate tracks such as Varsity and Exhibition.
+
+    Markers showing results that were not counted toward the tournament total.
+
+    Downloadable YAML and CSV data. 
+    Duosmium Results+1
+
+There are several consequential examples.
+4.1 Superscoring changes what is being ranked
+
+The 2025 FAQ explicitly says every school is superscored, regardless of whether its teams are stacked. Duosmium's superscored view combines results from teams belonging to the same school. 
+Tomi Chen+1
+
+This is not inherently wrong. It just answers a different question.
+
+Suppose a school has an A team and a B team:
+
+    The A team performs exceptionally in five events.
+
+    The B team performs exceptionally in another five.
+
+    The superscored school receives the best results from both.
+
+That score may represent the school's overall talent pool, but it does not represent the performance of either actual competition team.
+
+This distinction matters enormously for Nationals predictions. A school with deep program participation can look stronger than a school whose talent is concentrated on one team.
+
+I would publish two separate ratings:
+
+Team ranking: preserves actual team identities and predicts the performance of an actual competition team.
+
+Program ranking: superscores teams within a school and estimates the depth of the entire program.
+
+Those are both useful, but they should never be presented as interchangeable.
+4.2 Team suffixes and tracks must be retained
+
+Duosmium's underlying format distinguishes a school from its team suffix and team number. The results pages also expose track filters, including Varsity and Exhibition. 
+GitHub+1
+
+The ranking database should therefore have separate fields for:
+
+school_id, team_id, suffix, track, and tournament_id.
+
+It should not use a school's display name as the sole identity of a competitor.
+
+I would also be careful about carrying team identity across seasons. A school's 2025 A team is not necessarily the same group of students as its 2024 A team. Historical results should inform a school-program prior, not be treated as proof that the exact same team returned.
+4.3 Trial events and excluded placements
+
+The SciolyFF documentation explicitly exposes an event's trialed property. Duosmium's result pages also show event annotations and special results that are not counted toward the overall tournament score. 
+GitHub+1
+
+Your FAQ says trial-event results are included in the rankings. I would change this.
+
+My policy would be:
+
+    Official events: normal inclusion.
+
+    Trial events: separate experimental rating, not part of the official ranking until the event becomes an official event.
+
+    Results excluded from tournament scoring: preserve them, but label their status and use them only under a documented policy.
+
+    Exhibition: do not mix into varsity ratings.
+
+    Missing event results: treat as unknown, not as a bad finish.
+
+A trial event might still be useful for estimating a team's ability, but its rating should not be silently mixed with the official event rating. Its sample size, scoring, and participant selection can be quite different.
+4.4 Special scoring formats are a real data-quality issue
+
+One concrete example is the 2025 Badger Invitational. Duosmium explicitly warns that Wisconsin uses a scoring system not fully supported by its results system, meaning the posted results may not match the tournament's official results. The same page marks certain results as not counted toward the total. 
+Duosmium Results+1
+
+The 2024 workbook has dedicated Wisconsin sheets, including a calculation that removes the five worst event placements. That is a useful recognition that Wisconsin's scoring requires special treatment.
+
+But I would not rely on a special spreadsheet branch alone. Each tournament should carry a scoring-system compatibility flag. Results that do not match the official scoring rules should be corrected against the official source or excluded from the comparable ranking dataset.
+
+The key principle is that data ingestion must preserve what happened at the tournament, not just the number that appeared in a table.
+5. What the 2024 workbook actually implements
+
+The 2024 master workbook is particularly revealing because it contains the calculations rather than just the finished rankings.
+
+Its main pipeline is:
+
+Tournament sheets → Lists / Order → P → Q → Ranking → S1–S23 → Full Rankings
+
+The Lists and Order sheets establish the schools, events, and locations of event columns in each tournament. P retrieves the placements; Q converts them into normalized scores; Ranking estimates tournament competitiveness and team strength. S1 through S23 are separate copies of that process for the individual events.
+
+There are some significant differences between the 2024 and 2025 ranking implementations.
+5.1 The 2024 overall ranking is not the same as the 2025 one
+
+In the 2024 Full Rankings sheet, the overall score is:
+Overall Score=∑e=123Event Ranke+1404×Number of Missing Events
+Overall Score=e=1∑23​Event Ranke​+1404×Number of Missing Events
+
+The national score similarly adds event ranks, with a penalty of 61 for each missing national result. The Expected Placement column ranks teams using their national scores, subject to the Nationals qualification flag.
+
+This creates a very harsh missing-data penalty. One missing event adds 1,404 points, which can overwhelm an otherwise excellent collection of event rankings.
+
+That is effectively treating missing information as an extremely bad result. Those are not the same thing.
+
+A school with no recorded result in an event might have:
+
+    Not attended a tournament offering the event.
+
+    Attended but not submitted results.
+
+    Competed in an event that Duosmium does not have.
+
+    Had a result that could not be mapped correctly.
+
+None of those necessarily tells us the school is bad at the event.
+
+The 2025 model's expected-placement approach is a better direction because it attempts to estimate a placing rather than simply add a massive missing-result penalty. However, its static output does not reveal exactly how every missing event-strength value is treated.
+5.2 There are multiple different definitions of overall strength
+
+The 2024 workbook contains another important distinction.
+
+The Raw Scores sheet calculates:
+Overall Score=∑e=123Si,e23
+Overall Score=23∑e=123​Si,e​​
+
+This is an average of the team's 23 event-strength scores. Because the denominator stays at 23, blank event ratings effectively contribute zero to this auxiliary average.
+
+The Full Rankings sheet, meanwhile, uses the sum of event ranking positions. The H2H sheet compares event-strength scores between teams, and the Correlations sheet calculates correlations between events and the overall score.
+
+These are different measures:
+
+Calculation
+	
+
+What it measures
+
+Event strength SS
+	
+
+Estimated ability in one event
+
+Raw Scores average
+	
+
+Average of the 23 event-strength scores
+
+Full Rankings
+	
+
+Sum of event rank positions, with missing-result penalties
+
+H2H
+	
+
+Number of event-level comparisons won
+
+2025 Overall Score
+	
+
+Sum of expected event placements
+
+I would give every measure a distinct name and clearly state its purpose. Otherwise, someone can see an overall score or ranking in one sheet and assume it is the same quantity as the one in another sheet.
+
+I also found that the 2024 Correlations, CorrData, and H2H sheets appear to be supporting analyses rather than direct inputs to the main Full Rankings calculation. The H2H calculation compares the event scores of pairs of schools and counts how many events one outscores the other. It does not account for uncertainty or the size of the difference between those scores.
+5.3 The Wisconsin calculation
+
+The 2024 workbook has a separate WI TG S calculation. It starts with event placements, substitutes a bottom-place value for missing entries, and removes the five largest event placements from the total.
+
+That is a specialized scoring calculation: it drops the five worst event finishes. It should be kept separate from the general national program-strength model. The existence of this sheet is good, but the same kind of explicit scoring-rule handling should apply to every tournament with nonstandard scoring.
+5.4 Spreadsheet implementation problems
+
+The 2024 workbook is impressive in terms of how much it automates, but it is fragile as a computational system.
+
+The first issue is the enormous number of interdependent sheets. A single tournament's results are spread into the P and Q matrices through lookups. Order uses MATCH to find event columns. If a source tournament changes its event names or column layout, the mapping has to remain correct or the model can silently retrieve the wrong data.
+
+The second issue is formula portability. Several sheets use Google Sheets functions such as FILTER, SORT, UNIQUE, FLATTEN, and VSTACK. The Excel file contains __xludf.DUMMYFUNCTION wrappers around some of these formulas. It therefore cannot be assumed that opening the workbook in ordinary Excel will correctly recalculate everything.
+
+The third issue is fixed ranges. Many formulas use manually specified ranges ending at rows such as 2,000 or 2,007, or use explicitly defined tournament columns. New schools and tournaments require the spreadsheet structure to be maintained.
+
+The fourth issue is the lack of a reliable audit trail. It is difficult to trace one final event score back to the precise source result, the cleaning decision, the mapped school identity, and the model parameters that produced it.
+
+There is also a specific discrepancy worth investigating: Troy's Full Rankings overall score is 351, while the Export sheet contains 465 for Troy. Both show Troy first, but the numeric totals do not agree. I cannot determine from the saved workbook alone whether this is a stale export or a different scoring version. Either way, I would make reconciliation between the calculated ranking and exported ranking an automated requirement.
+6. What the 2025 workbook tells us
+
+The 2025 workbook is a static output with 1,910 teams and 50 columns.
+
+Its structure is:
+
+Columns
+	
+
+Contents
+
+A–D
+	
+
+School, state, overall rank, overall score
+
+E–AA
+	
+
+23 expected event placements
+
+AB–AX
+	
+
+23 event-strength scores
+
+I checked the numbers rather than relying on the headers. For Troy, the sum of the 23 expected event placements is 203.548333454, matching its displayed overall score of 203.5483335 to rounding precision.
+
+That confirms that the published overall score is an additive sum of predicted event placements. Lower is better.
+
+This is actually a good idea for predicting Nationals. If the competition's overall result is the sum of the event placements, then the expected total is the sum of the expected event placements:
+E[∑ePi,e]=∑eE[Pi,e]
+E[e∑​Pi,e​]=e∑​E[Pi,e​]
+
+This equality holds even when event results are statistically dependent.
+
+However, I see three problems.
+
+First: an expected score is not a probability distribution. The model can estimate that a team has an expected total of 203, but that does not tell us whether it is likely to finish around 203 or whether it has a wide range of possible outcomes. A team with a 203 expected score and a team with a 203 expected score can have very different chances of winning.
+
+Second: the output has many missing underlying event-strength values. For example, the second block has 1,191 missing Chemistry Lab ratings, 1,256 missing Forensics ratings, 1,173 missing Tower ratings, and 1,008 missing Wind Power ratings. Yet the corresponding expected-placement columns are populated. The workbook does not explain how the prediction handles every missing underlying rating.
+
+Third: there is no reproducibility information. The file does not preserve the formulas, tournament weights, R
+R values, source tournament list, or model version. It is impossible to independently reconstruct an individual team's prediction from this workbook alone.
+
+The 2025 model's expected-place aggregation is an improvement over the 2024 event-rank sum for predicting an actual tournament result. But it does not resolve the underlying uncertainty and data problems.
+7. My complete list of methodological problems
+
+Here is how I would prioritize the flaws.
+
+Priority
+	
+
+Problem
+	
+
+Why it matters
+
+Critical
+	
+
+Superscoring used for team prediction
+	
+
+Combines results from different teams into a hypothetical team
+
+Critical
+	
+
+No proper uncertainty estimates
+	
+
+One-result teams can appear as certain as well-established teams
+
+Critical
+	
+
+No demonstrated historical backtesting
+	
+
+The model's chosen parameters may not predict better than simpler alternatives
+
+High
+	
+
+Competitiveness estimated in a feedback loop
+	
+
+Errors in team strength can distort tournament strength and vice versa
+
+High
+	
+
+Manual exclusions at the author's discretion
+	
+
+The data can be selectively changed without reproducible rules
+
+High
+	
+
+Arbitrary time and tournament weights
+	
+
+The choice of 3% versus 5% changes the influence of older data substantially
+
+High
+	
+
+Missing results are not modeled as unknown
+	
+
+Missing coverage can be confused with poor performance
+
+High
+	
+
+Trial and nonstandard events
+	
+
+Incomparable results can contaminate the ratings
+
+High
+	
+
+No explicit season-to-season model
+	
+
+Last year's school team may not represent this year's roster
+
+Medium
+	
+
+Placement-only performance
+	
+
+Throws away useful event points when available
+
+Medium
+	
+
+Fixed online multiplier
+	
+
+Does not estimate the real effect of tournament format
+
+Medium
+	
+
+Event correlations not clearly integrated
+	
+
+The relationship between individual event strength and overall performance is unclear
+
+Medium
+	
+
+No prediction intervals
+	
+
+A single expected rank conceals how uncertain the prediction is
+
+Medium
+	
+
+Spreadsheet-dependent implementation
+	
+
+Difficult to audit, reproduce, scale, and automatically validate
+
+There are also some things I would not change.
+
+The event-specific separation is a good foundation. I would not directly infer that a school is excellent at Forensics merely because it is excellent at Tower. Those are fundamentally different skills. I would allow a weak shared school-program prior if historical evidence supports it, but keep the actual event ratings separate.
+
+Using event placements rather than overall tournament scores is also reasonable. A tournament total is affected by which events were offered, how many teams competed, and team penalties. For an event-specific skill estimate, the event result is the relevant observation.
+
+Finally, the use of expected event placements to estimate overall tournament performance is statistically sensible. I would keep that concept.
+8. How I would build the replacement model
+
+I would move away from estimating tournament strength first and then adjusting individual results. Instead, I would estimate team strengths directly from the network of tournament results.
+
+My preferred approach would be a hierarchical, time-varying Plackett–Luce ranking model.
+
+This is a natural fit for Science Olympiad because the primary observation is an ordered list of teams in an event at a tournament.
+8.1 Build one normalized database
+
+First, I would download the original SciolyFF YAML records from Duosmium rather than construct the model from manually maintained tournament sheets.
+
+Duosmium's repository describes the results archive as SciolyFF-based, with YAML result files in its data directory. Its documented workflow also includes a validation tool and a CSV conversion workflow. 
+GitHub+1
+
+I would create five main tables:
+
+Table
+	
+
+Important fields
+
+Tournaments
+	
+
+ID, date, division, location, online/in-person, source
+
+Schools
+	
+
+Stable school ID, canonical name, aliases, state
+
+Teams
+	
+
+School ID, team suffix, track, season
+
+Events
+	
+
+Event ID, event version, official/trial status
+
+Results
+	
+
+Tournament, event, team, place, points, status, notes
+
+I would preserve the original source record and its URL or file hash. Any correction should be traceable to the original result.
+
+The distinction between school_id and team_id is especially important. I would never discard team suffixes and then try to reconstruct them later.
+
+I would also add a result-quality field, so that a Wisconsin-style special-scoring result, an exhibition result, and a standard official result cannot accidentally enter the model in the same way.
+8.2 Estimate team skill directly from the placements
+
+In a Plackett–Luce model, every team has an underlying strength parameter θi,e,t
+θi,e,t​ for a given event and date.
+
+For a tournament containing teams 1,…,n
+1,…,n, the probability of a particular finishing order is modeled as a sequence of selections:
+P(π)=∏r=1nexp⁡(θπr)∑j=rnexp⁡(θπj)
+P(π)=r=1∏n​∑j=rn​exp(θπj​​)exp(θπr​​)​
+
+Here, πr
+πr​ is the team finishing in position r
+r.
+
+The important difference is that the model learns the relative ability of teams from all the observed tournament rankings simultaneously.
+
+Consider this example:
+
+    Team A finishes first at Tournament X.
+
+    Team B finishes second at Tournament X.
+
+    Team B then finishes first at Tournament Y.
+
+    Team C finishes second at Tournament Y.
+
+    Team C competes against Team D at Tournament Z.
+
+The shared teams connect all three tournaments. The model can learn that Team A's victory at X was against a field that includes a team subsequently shown to be strong at Y.
+
+You do not need to assign Tournament X an independently estimated multiplier and then transform Team A's finish.
+
+The strength of the field is represented by the strengths of the teams actually competing.
+
+This is a much cleaner solution to the tournament-strength problem.
+
+There is one important limitation: if two tournament groups have no teams connecting them, their relative strength cannot be reliably determined from placements alone. I would give those teams wider uncertainty intervals rather than pretend that the model knows how to compare the disconnected groups precisely.
+8.3 Make team skill change over time
+
+This is the biggest improvement I would make for predicting Nationals.
+
+A team's ability is not constant throughout a season. It improves as students study, practice, and refine their builds. A team that places 15th in December may be substantially stronger in March.
+
+I would model this as a time-varying ability:
+θi,e,t∼N(θi,e,t−1,σe2Δt)
+θi,e,t​∼N(θi,e,t−1​,σe2​Δt)
+
+The variance parameter σe
+σe​ controls how quickly the model believes a team's strength can change in that event.
+
+For example, if a particular event has historically shown substantial improvement throughout the season, its ability estimate should be allowed to move more quickly. An event with relatively stable performance should retain more of its prior estimate.
+
+I would also distinguish between seasons.
+
+A school's 2025 A team is not necessarily the same group of students as its 2024 A team. Previous-year performance should inform the school's new-season starting estimate, but the new roster should introduce considerable uncertainty.
+
+Rather than applying the same 5% decay to every result, the model would learn how much historical performance carries forward.
+8.4 Handle tournament quality without arbitrary weights
+
+I would remove the fixed N0.25
+N0.25, k0.5
+k0.5, and online 0.5 multipliers from the main strength calculation.
+
+In the replacement model:
+
+    A larger field naturally supplies more ranking information.
+
+    The strength of the competitors is learned from their other tournament results.
+
+    A tournament's format and result quality can affect the reliability of its observation.
+
+    An online/in-person adjustment can be estimated from historical data rather than fixed at 0.5.
+
+The difference is important: I would not reward a team just because it attended a large tournament. I would reward the information contained in its actual performance against a known field.
+8.5 Use raw points when they help
+
+I would not throw away event points when Duosmium provides them.
+
+For example, the SciolyFF documentation shows that event placings can contain points as well as placements. 
+GitHub
+
+However, I would not directly compare raw scores from different tournaments without accounting for scoring differences.
+
+My approach would be:
+
+    Use the ordinal finishing order as the common underlying signal.
+
+    Where comparable event points exist, model the point margin as additional information.
+
+    Normalize for event version and scoring direction.
+
+    Keep point data separate when tournament scoring systems are incompatible.
+
+This gives us more information without assuming that 100 points at one tournament means the same thing as 100 points at another.
+8.6 Treat missing results, DQs, and no-shows separately
+
+I would not assign all nonstandard statuses the same meaning.
+
+For a skill ranking:
+
+    No result or no participation means unknown ability.
+
+    A missing submission is a data-quality issue.
+
+    A DQ should be recorded, but whether it signals poor performance depends on the reason.
+
+    A trial event receives its own rating.
+
+    Exhibition results are modeled separately.
+
+    A result explicitly excluded from official scoring is not silently treated as a normal finish.
+
+For actual Nationals predictions, availability and reliability can be modeled separately from skill. A team that frequently fails to complete an event might have a lower expected tournament score even if its underlying skill is high.
+
+This separation would be much better than either ignoring every bad outcome or treating every absence as last place.
+9. How I would generate the final rankings
+
+I would produce three separate outputs.
+
+A. Current event-strength rankings
+
+Each team receives an event-specific estimated strength, uncertainty interval, and amount of supporting evidence.
+
+This is the best measure of demonstrated ability right now.
+
+B. Science Olympiad program rankings
+
+Superscored school-level results can be used here to measure program depth and talent across all its teams.
+
+This is where the existing superscoring approach belongs.
+
+C. Nationals predictions
+
+Use the actual qualifying team identities and simulate the tournament to predict expected total score, finishing position, and chances of placing in the top 10, top 5, or first.
+
+The third output is particularly important.
+
+Instead of publishing only an expected placement, I would use the fitted team strengths to simulate complete Nationals event results.
+
+For example, suppose the model estimates that a team's expected total is 210 points. I would also simulate thousands of plausible tournament outcomes and report:
+
+Prediction
+	
+
+Example output
+
+Expected total
+	
+
+210
+
+Median total
+	
+
+207
+
+80% prediction interval
+	
+
+175–250
+
+Probability of top 5
+	
+
+28%
+
+Probability of top 10
+	
+
+65%
+
+Probability of winning
+	
+
+9%
+
+Those numbers are illustrative, not calculated predictions.
+
+The advantage is that two teams with identical expected scores might have very different distributions. One might consistently finish in the top five, while the other has a lower floor and a higher ceiling.
+
+I would also use the event-correlation data for this simulation stage. Event strengths should remain independently estimated as much as possible, but the outcomes at a tournament can be correlated. For instance, a school may have a particularly strong or weak performance day across several events.
+10. How to prove the new model is actually better
+
+This is arguably the most important part. I would not replace the current method just because the new one looks more sophisticated.
+
+I would backtest both models against historical tournaments.
+10.1 Rolling historical predictions
+
+For each historical Nationals tournament:
+
+    Set a prediction cutoff date before Nationals.
+
+    Include only results that would have been available on that date.
+
+    Generate rankings and event predictions.
+
+    Compare predictions with actual Nationals results.
+
+    Repeat for other seasons and prediction dates.
+
+This prevents the model from accidentally using results that occurred after the predictions it is supposed to make.
+
+I would also hold out individual tournaments to test whether the model generalizes beyond the tournaments it was trained on.
+10.2 Metrics I would use
+
+Metric
+	
+
+What it tests
+
+Mean absolute event-place error
+	
+
+How close predicted event placements are
+
+Spearman/Kendall rank correlation
+	
+
+Whether overall team ordering is correct
+
+Pairwise log loss
+	
+
+Whether win probabilities are accurate
+
+Brier score
+	
+
+Whether predicted probabilities are calibrated
+
+Top-10 accuracy
+	
+
+Whether the strongest teams are identified
+
+Prediction interval coverage
+	
+
+Whether the uncertainty estimates are credible
+
+I would compare the new model against the existing approach and several simple baselines, including a recency-weighted average of normalized placements.
+
+If a complex model cannot outperform a simple model on held-out tournaments, then it is not worth the extra complexity.
+10.3 Test every major modeling decision
+
+I would run ablation tests. For example:
+
+    Existing superscored model versus team-specific results.
+
+    Fixed recency weighting versus dynamic skill.
+
+    Existing competitiveness adjustment versus direct Plackett–Luce estimation.
+
+    Including versus excluding trial events.
+
+    Placements only versus placements plus available points.
+
+    Different historical carry-over assumptions.
+
+I would also bootstrap the tournament dataset to see how much individual team rankings change when a few tournaments are removed.
+
+The results should include a measure of rank stability. A team moving from 8th to 25th because one tournament disappears should have a less confident ranking than a team consistently staying near 8th.
+11. What I would implement first
+
+I would not immediately throw out the entire current model. I would build a replacement in stages so that we can identify exactly which improvements produce better predictions.
+
+    Rebuild the data pipeline
+
+    Import SciolyFF records, preserve team identities, canonicalize schools and events, and flag trial, exhibition, special-scoring, and incomplete results. This eliminates a large portion of the spreadsheet's manual fragility.
+
+    Reproduce the existing model in code
+
+    Implement the same percentile conversion, tournament competitiveness calculation, weighting, generalized mean, and expected-placement formula in Python.
+
+    This creates a reference implementation against which every change can be compared.
+
+    Build the Plackett–Luce model
+
+    Estimate event-specific team abilities directly from placements, with uncertainty and time-varying skill.
+
+    Separate team rankings from superscored program rankings
+
+    Publish both, and use actual team identities for Nationals predictions.
+
+    Backtest and tune
+
+    Use held-out historical results to estimate the time dynamics, event-specific variability, and probability calibration.
+
+    Add national tournament simulation
+
+    Produce expected placements and finishing probabilities, not just one deterministic total score.
+
+My overall verdict
+
+The existing model has a strong foundation. Its best ideas are independently estimating event strengths, using tournament results from many different competitions, recognizing that tournament fields differ in strength, and translating team ratings into expected event placements.
+
+But it has three fundamental shortcomings:
+
+    It mixes a superscored school-program ranking with predictions about actual competition teams.
+
+    It uses a chain of manually chosen transformations and weights without showing that those choices are optimal on historical predictions.
+
+    It produces precise-looking rankings without adequately representing how uncertain the underlying evidence is.
+
+My biggest recommendation is to replace the tournament-competitiveness adjustment and weighted generalized mean with a time-varying Plackett–Luce model, while keeping superscoring as a separate program-level output.
+
+That would give you a more coherent statistical model, a much clearer treatment of tournament strength, and the ability to predict actual Nationals outcomes with uncertainty.
+
+I would make one thing a non-negotiable requirement: every published ranking should be reproducible from the original Duosmium results, a versioned set of model parameters, and a documented prediction date. That is what would turn this from an interesting spreadsheet-based ranking into a defensible, testable ranking system.
+You’re out of attachments for now. Upgrade your plan for more, or try again tomorrow after 3:08 PM.
